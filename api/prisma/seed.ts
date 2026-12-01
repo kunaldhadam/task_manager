@@ -19,38 +19,41 @@ const priorityMap: Record<(typeof seedTasks)[number]['priority'], Priority> = {
 }
 
 async function seed() {
-  await prisma.$transaction(async (transaction) => {
-    for (const member of seedMembers) {
-      await transaction.user.upsert({
-        where: { id: member.id },
-        create: {
-          ...member,
-          email: `${member.id}@task-manager.example.test`,
-        },
-        update: member,
-      })
-    }
+  await prisma.$transaction(
+    async (transaction) => {
+      for (const member of seedMembers) {
+        await transaction.user.upsert({
+          where: { id: member.id },
+          create: {
+            ...member,
+            email: `${member.id}@task-manager.example.test`,
+          },
+          update: member,
+        })
+      }
 
-    for (const task of seedTasks) {
-      await transaction.task.upsert({
-        where: { id: task.id },
-        create: {
-          ...task,
-          status: statusMap[task.status],
-          priority: priorityMap[task.priority],
-          dueDate: new Date(`${task.dueDate}T00:00:00.000Z`),
-        },
-        update: {
-          title: task.title,
-          description: task.description,
-          status: statusMap[task.status],
-          priority: priorityMap[task.priority],
-          assigneeId: task.assigneeId,
-          dueDate: new Date(`${task.dueDate}T00:00:00.000Z`),
-        },
-      })
-    }
-  })
+      for (const task of seedTasks) {
+        await transaction.task.upsert({
+          where: { id: task.id },
+          create: {
+            ...task,
+            status: statusMap[task.status],
+            priority: priorityMap[task.priority],
+            dueDate: new Date(`${task.dueDate}T00:00:00.000Z`),
+          },
+          update: {
+            title: task.title,
+            description: task.description,
+            status: statusMap[task.status],
+            priority: priorityMap[task.priority],
+            assigneeId: task.assigneeId,
+            dueDate: new Date(`${task.dueDate}T00:00:00.000Z`),
+          },
+        })
+      }
+    },
+    { timeout: 30_000 },
+  )
 
   const defaultCurrentUser = seedMembers.find((member) => member.id === defaultCurrentUserId)
   console.log(`Seeded ${seedMembers.length} team members and ${seedTasks.length} tasks.`)

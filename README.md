@@ -4,7 +4,7 @@ A React/Vite task manager with an Express, Prisma, and PostgreSQL API.
 
 ## 1. Use the hosted application
 
-**Live application URL:** _Add the deployed URL here after hosting._
+**Live application URL:** _https://ui-green-five.vercel.app/_
 
 Open the link in a browser. No installation is required.
 
