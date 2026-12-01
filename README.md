@@ -4,8 +4,28 @@ A React/Vite task manager with an Express, Prisma, and PostgreSQL API.
 
 ## Requirements
 
-- Node.js 20.19+ or 22.12+
-- PostgreSQL
+- Docker Desktop for the one-command Windows setup.
+- For manual setup: Node.js 20.19+ or 22.12+ and PostgreSQL.
+
+## One-command setup (Windows)
+
+Start Docker Desktop, open PowerShell in the repository folder, and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+The script builds the API and frontend containers, starts an isolated PostgreSQL database,
+runs migrations and seed data, waits for the app to respond, and opens it at
+`http://localhost:5173`. It does not require Node.js or PostgreSQL to be installed on the
+host, but Docker Desktop must be installed and running.
+
+The database is exposed on port `5433` so it does not conflict with a host PostgreSQL
+instance already using port `5432`. The generated local connection password is kept in the
+Git-ignored root `.env` file. Keep that file while retaining the database volume.
+
+Stop the containers with `docker compose down`; the database volume is preserved. To
+remove the local database and start fresh next time, run `docker compose down --volumes`.
 
 ## Configure and run
 
