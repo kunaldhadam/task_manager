@@ -3,11 +3,13 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  CircleDot,
   Clock3,
   ListFilter,
   Plus,
 } from 'lucide-react'
-import type { Task, TeamMember } from '../types'
+import type { Task } from '../types'
+import type { DashboardSummary } from '../api/client'
 import type { ProgressPeriod } from '../types/taskViews'
 import { getGreeting } from '../utils/taskUtils'
 import { Avatar } from '../components/Avatar'
@@ -22,43 +24,31 @@ const todayLabel = new Intl.DateTimeFormat('en', {
 }).format(new Date())
 
 export function OverviewPage({
-  tasks,
-  members,
+  summary,
+  summaryLoading,
+  summaryError,
   userName,
   previewTasks,
-  completedCount,
-  inProgressCount,
-  overdueCount,
-  completionPercent,
+  previewLoading,
+  previewError,
   progressPeriod,
   onProgressPeriodChange,
   progressPeriodLabel,
-  progressTaskCount,
-  progressCompletedCount,
-  progressInProgressCount,
-  progressToDoCount,
-  progressCompletionPercent,
   onCreateTask,
   onViewTeam,
   onEditTask,
   onDeleteTask,
 }: {
-  tasks: Task[]
-  members: TeamMember[]
+  summary: DashboardSummary | null
+  summaryLoading: boolean
+  summaryError: string
   userName: string
   previewTasks: Task[]
-  completedCount: number
-  inProgressCount: number
-  overdueCount: number
-  completionPercent: number
+  previewLoading: boolean
+  previewError: string
   progressPeriod: ProgressPeriod
   onProgressPeriodChange: (period: ProgressPeriod) => void
   progressPeriodLabel: string
-  progressTaskCount: number
-  progressCompletedCount: number
-  progressInProgressCount: number
-  progressToDoCount: number
-  progressCompletionPercent: number
   onCreateTask: () => void
   onViewTeam: () => void
   onEditTask: (task: Task) => void
@@ -69,7 +59,7 @@ export function OverviewPage({
       <div className="page-heading overview-heading">
         <div>
           <span className="eyebrow">{todayLabel}</span>
-          <h1>{getGreeting()}, {userName.split(' ')[0]}</h1>
+          <h1>{getGreeting()}{userName ? `, ${userName.split(' ')[0]}` : ''}</h1>
           <p>Here’s an overview of what’s moving across your workspace.</p>
         </div>
         <button className="primary-button" onClick={onCreateTask} type="button">
@@ -77,38 +67,49 @@ export function OverviewPage({
         </button>
       </div>
 
-      <div className="metrics-grid">
+      {summaryError && <p className="api-error" role="alert">{summaryError}</p>}
+      {summaryLoading && !summary && <p aria-live="polite" className="loading-message">Loading overview…</p>}
+      {summary && <div className="metrics-grid">
         <MetricCard
           detail="Across your workspace"
           icon={<ListFilter size={17} />}
           label="Total tasks"
-          value={tasks.length}
+          value={summary.totalTasks}
           tone="deep"
+        />
+        <MetricCard
+          detail="Waiting to be started"
+          icon={<CircleDot size={17} />}
+          label="To do"
+          value={summary.taskCounts.toDo}
+          tone="gold"
         />
         <MetricCard
           detail="Currently moving forward"
           icon={<Clock3 size={17} />}
           label="In progress"
-          value={inProgressCount}
+          value={summary.taskCounts.inProgress}
           tone="olive"
         />
         <MetricCard
-          detail={`${completionPercent}% of all tasks`}
+          detail={`${summary.totalTasks
+            ? Math.round((summary.taskCounts.completed / summary.totalTasks) * 100)
+            : 0}% of all tasks`}
           icon={<CheckCircle2 size={17} />}
           label="Completed"
-          value={completedCount}
+          value={summary.taskCounts.completed}
           tone="sage"
         />
         <MetricCard
           detail="Past their due date"
           icon={<CircleAlert size={17} />}
           label="Overdue"
-          value={overdueCount}
+          value={summary.overdueCount}
           tone="red"
         />
-      </div>
+      </div>}
 
-      <div className="overview-panels">
+      {summary && <div className="overview-panels">
         <section className="surface progress-panel">
           <div className="surface-heading">
             <div><h2>Task progress</h2><p>Status of tasks due {progressPeriodLabel}</p></div>
@@ -125,31 +126,31 @@ export function OverviewPage({
             </label>
           </div>
           <div className="progress-summary">
-            <strong>{progressCompletionPercent}%</strong>
+            <strong>{summary.taskProgress.completionPercent}%</strong>
             <span>of tasks due {progressPeriodLabel} completed</span>
           </div>
           <div
-            aria-label={`Status breakdown for tasks due ${progressPeriodLabel}: ${progressCompletedCount} completed, ${progressInProgressCount} in progress, ${progressToDoCount} to do`}
+            aria-label={`Status breakdown for tasks due ${progressPeriodLabel}: ${summary.taskProgress.completed} completed, ${summary.taskProgress.inProgress} in progress, ${summary.taskProgress.toDo} to do`}
             className="progress-track progress-track-stacked"
             role="img"
           >
             <span
               className="progress-segment completed-segment"
-              style={{ width: progressTaskCount ? `${(progressCompletedCount / progressTaskCount) * 100}%` : '0%' }}
+              style={{ width: summary.taskProgress.dueTaskCount ? `${(summary.taskProgress.completed / summary.taskProgress.dueTaskCount) * 100}%` : '0%' }}
             />
             <span
               className="progress-segment in-progress-segment"
-              style={{ width: progressTaskCount ? `${(progressInProgressCount / progressTaskCount) * 100}%` : '0%' }}
+              style={{ width: summary.taskProgress.dueTaskCount ? `${(summary.taskProgress.inProgress / summary.taskProgress.dueTaskCount) * 100}%` : '0%' }}
             />
             <span
               className="progress-segment to-do-segment"
-              style={{ width: progressTaskCount ? `${(progressToDoCount / progressTaskCount) * 100}%` : '0%' }}
+              style={{ width: summary.taskProgress.dueTaskCount ? `${(summary.taskProgress.toDo / summary.taskProgress.dueTaskCount) * 100}%` : '0%' }}
             />
           </div>
           <div className="progress-legend">
-            <span><i className="legend-dot completed-dot" />Completed <b>{progressCompletedCount}</b></span>
-            <span><i className="legend-dot progress-dot" />In progress <b>{progressInProgressCount}</b></span>
-            <span><i className="legend-dot todo-dot" />To do <b>{progressToDoCount}</b></span>
+            <span><i className="legend-dot completed-dot" />Completed <b>{summary.taskProgress.completed}</b></span>
+            <span><i className="legend-dot progress-dot" />In progress <b>{summary.taskProgress.inProgress}</b></span>
+            <span><i className="legend-dot todo-dot" />To do <b>{summary.taskProgress.toDo}</b></span>
           </div>
         </section>
 
@@ -161,16 +162,15 @@ export function OverviewPage({
             </button>
           </div>
           <div className="workload-list">
-            {members.map((member) => {
-              const memberTasks = tasks.filter(
-                (task) => task.assigneeId === member.id && task.status !== 'Completed',
-              )
-              const progress = tasks.length ? (memberTasks.length / tasks.length) * 100 : 0
+            {summary.teamWorkload.map((member) => {
+              const progress = summary.totalTasks
+                ? (member.openTasks / summary.totalTasks) * 100
+                : 0
               return (
                 <div className="workload-row" key={member.id}>
                   <Avatar member={member} size="small" />
                   <span className="workload-name">{member.name}</span>
-                  <span className="workload-count">{memberTasks.length} tasks</span>
+                  <span className="workload-count">{member.openTasks} tasks</span>
                   <span aria-label={`${Math.round(progress)}% workload`} className="mini-track">
                     <span style={{ width: `${Math.max(progress * 3, 10)}%` }} />
                   </span>
@@ -179,7 +179,7 @@ export function OverviewPage({
             })}
           </div>
         </section>
-      </div>
+      </div>}
 
       <div className="section-heading">
         <div><h2>Tasks</h2><p>A quick preview of workspace tasks</p></div>
@@ -188,15 +188,20 @@ export function OverviewPage({
         </button>
       </div>
       <section className="surface task-list-surface">
-        <TaskTable
-          emptyTitle="No tasks in the workspace yet"
-          members={members}
-          mode="manage"
-          onDelete={onDeleteTask}
-          onEdit={onEditTask}
-          showAssignee
-          tasks={previewTasks}
-        />
+        {previewError && <p className="api-error" role="alert">{previewError}</p>}
+        {previewLoading && previewTasks.length === 0 ? (
+          <p aria-live="polite" className="loading-message">Loading tasks…</p>
+        ) : previewError && previewTasks.length === 0 ? null : (
+          <TaskTable
+            emptyTitle="No tasks in the workspace yet"
+            members={summary?.teamWorkload ?? []}
+            mode="manage"
+            onDelete={onDeleteTask}
+            onEdit={onEditTask}
+            showAssignee
+            tasks={previewTasks}
+          />
+        )}
       </section>
     </section>
   )

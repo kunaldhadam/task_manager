@@ -5,13 +5,14 @@ import {
   LayoutDashboard,
   UsersRound,
 } from 'lucide-react'
-import { currentUser } from '../data/mockData'
+import type { TeamMember } from '../types'
 import type { Page } from '../types/taskViews'
 import { Avatar } from './Avatar'
 
-export function Sidebar({ activePage, onNavigate }: {
+export function Sidebar({ activePage, onNavigate, currentUser }: {
   activePage: Page
   onNavigate: (page: Page) => void
+  currentUser?: TeamMember
 }) {
   const navigation: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -51,14 +52,16 @@ export function Sidebar({ activePage, onNavigate }: {
         <strong>Keep the team in sync</strong>
         <span>Small steps make big work feel manageable.</span>
       </div>
-      <div className="sidebar-profile">
-        <Avatar member={currentUser} />
-        <div className="profile-copy">
-          <strong>{currentUser.name}</strong>
-          <span>Workspace owner</span>
+      {currentUser && (
+        <div className="sidebar-profile">
+          <Avatar member={currentUser} />
+          <div className="profile-copy">
+            <strong>{currentUser.name}</strong>
+            <span>{currentUser.role}</span>
+          </div>
+          <ChevronDown size={16} aria-hidden="true" />
         </div>
-        <ChevronDown size={16} aria-hidden="true" />
-      </div>
+      )}
     </aside>
   )
 }

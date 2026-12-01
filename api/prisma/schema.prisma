@@ -11,9 +11,41 @@ datasource db {
   provider = "postgresql"
 }
 
+enum TaskStatus {
+  TODO        @map("To do")
+  IN_PROGRESS @map("In progress")
+  COMPLETED   @map("Completed")
+}
+
+enum Priority {
+  HIGH   @map("High")
+  MEDIUM @map("Medium")
+  LOW    @map("Low")
+}
+
 model User {
-  id        Int      @id @default(autoincrement())
+  id        String   @id
   name      String
   email     String   @unique
+  role      String   @default("Team member")
+  color     String   @default("#d8d890")
   createdAt DateTime @default(now())
+  tasks     Task[]
+}
+
+model Task {
+  id          String     @id @default(uuid())
+  title       String
+  description String     @default("")
+  status      TaskStatus @default(TODO)
+  priority    Priority   @default(MEDIUM)
+  dueDate     DateTime   @db.Date
+  assigneeId  String
+  assignee    User       @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([assigneeId])
+  @@index([dueDate])
+  @@index([status, dueDate])
 }

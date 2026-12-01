@@ -1,26 +1,29 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
-import { currentUser, initialTasks, teamMembers } from './data/mockData'
-import type { Task, TaskStatus } from './types'
+import {
+  createTask as createTaskRequest,
+  deleteTask as deleteTaskRequest,
+  fetchDashboardSummary,
+  fetchOverviewTasks,
+  fetchTaskPage,
+  fetchTeamMembers,
+  updateTask as updateTaskRequest,
+  type ApiTask,
+  type DashboardSummary,
+  type TaskPage,
+} from './api/client'
+import { currentUserId } from './config'
+import type { Task, TaskStatus, TeamMember } from './types'
 import {
   EMPTY_FILTERS,
   PAGE_SIZE,
-  PRIORITY_ORDER,
-  STATUS_ORDER,
   type Filters,
   type Page,
   type ProgressPeriod,
   type SortDirection,
   type SortKey,
 } from './types/taskViews'
-import {
-  getMember,
-  getProgressPeriodRange,
-  isOverdue,
-  parseDate,
-  startOfToday,
-} from './utils/taskUtils'
 import { Avatar } from './components/Avatar'
 import { DeleteTaskDialog, TaskModal } from './components/TaskDialogs'
 import { Sidebar } from './components/Sidebar'
@@ -42,11 +45,26 @@ const PATH_PAGES: Record<string, Page> = {
   '/team': 'team',
 }
 
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'The API request failed.'
+}
+
 function App() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const activePage = PATH_PAGES[pathname] ?? 'overview'
-  const [tasks, setTasks] = useState<Task[]>(initialTasks)
+  const [members, setMembers] = useState<TeamMember[]>([])
+  const [membersLoaded, setMembersLoaded] = useState(false)
+  const [membersError, setMembersError] = useState('')
+  const [summary, setSummary] = useState<DashboardSummary | null>(null)
+  const [summaryLoadedKey, setSummaryLoadedKey] = useState('')
+  const [summaryErrorResult, setSummaryErrorResult] = useState<{ key: string; message: string } | null>(null)
+  const [overviewTasks, setOverviewTasks] = useState<ApiTask[]>([])
+  const [overviewLoadedKey, setOverviewLoadedKey] = useState('')
+  const [overviewErrorResult, setOverviewErrorResult] = useState<{ key: string; message: string } | null>(null)
+  const [taskPage, setTaskPage] = useState<TaskPage | null>(null)
+  const [taskLoadedKey, setTaskLoadedKey] = useState('')
+  const [taskErrorResult, setTaskErrorResult] = useState<{ key: string; message: string } | null>(null)
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -54,96 +72,126 @@ function App() {
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
   const [progressPeriod, setProgressPeriod] = useState<ProgressPeriod>('month')
   const [currentPage, setCurrentPage] = useState(1)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [createTaskOpen, setCreateTaskOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingTask, setDeletingTask] = useState<Task | null>(null)
+  const currentUser = members.find((member) => member.id === currentUserId)
+  const currentUserIdForTasks = currentUser?.id
+  const currentUserError = membersLoaded
+    ? membersError || (!currentUser
+      ? `The configured demo user "${currentUserId}" was not found in the team workspace.`
+      : '')
+    : ''
+  const summaryRequestKey = `${refreshKey}:${progressPeriod}`
+  const overviewRequestKey = String(refreshKey)
+  const taskRequestKey = JSON.stringify([
+    activePage,
+    currentPage,
+    search,
+    filters,
+    sortBy,
+    sortDirection,
+    currentUserId,
+    refreshKey,
+  ])
+  const summaryLoading = summaryLoadedKey !== summaryRequestKey
+  const summaryError = summaryErrorResult?.key === summaryRequestKey
+    ? summaryErrorResult.message
+    : ''
+  const overviewLoading = overviewLoadedKey !== overviewRequestKey
+  const overviewError = overviewErrorResult?.key === overviewRequestKey
+    ? overviewErrorResult.message
+    : ''
+  const taskLoading = activePage !== 'overview'
+    && !(activePage === 'my-tasks' && currentUserError)
+    && taskLoadedKey !== taskRequestKey
+  const taskError = taskErrorResult?.key === taskRequestKey
+    ? taskErrorResult.message
+    : activePage === 'my-tasks' ? currentUserError : ''
 
-  const completedCount = tasks.filter((task) => task.status === 'Completed').length
-  const inProgressCount = tasks.filter((task) => task.status === 'In progress').length
-  const overdueCount = tasks.filter(isOverdue).length
-  const completionPercent = tasks.length
-    ? Math.round((completedCount / tasks.length) * 100)
-    : 0
-
-  const progressTasks = useMemo(() => {
-    const { start, end } = getProgressPeriodRange(progressPeriod)
-    return tasks.filter((task) => {
-      const dueDate = parseDate(task.dueDate)
-      return dueDate >= start && dueDate < end
-    })
-  }, [progressPeriod, tasks])
-  const progressCompletedCount = progressTasks.filter((task) => task.status === 'Completed').length
-  const progressInProgressCount = progressTasks.filter((task) => task.status === 'In progress').length
-  const progressToDoCount = progressTasks.length - progressCompletedCount - progressInProgressCount
-  const progressCompletionPercent = progressTasks.length
-    ? Math.round((progressCompletedCount / progressTasks.length) * 100)
-    : 0
-  const progressPeriodLabel = progressPeriod === 'week' ? 'this week' : 'this month'
-
-  const tasksForPage = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    const today = startOfToday()
-    const weekAhead = new Date(today)
-    weekAhead.setDate(weekAhead.getDate() + 7)
-    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
-    const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 1)
-
-    return tasks
-      .filter((task) => activePage === 'team' || task.assigneeId === currentUser.id)
-      .filter((task) => {
-        if (!query) return true
-        const member = getMember(task.assigneeId, teamMembers)
-        return (
-          task.title.toLowerCase().includes(query) ||
-          task.description.toLowerCase().includes(query) ||
-          member?.name.toLowerCase().includes(query)
-        )
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchTeamMembers(controller.signal)
+      .then(setMembers)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setMembersError(getErrorMessage(error))
       })
-      .filter((task) => filters.status === 'All statuses' || task.status === filters.status)
-      .filter((task) => filters.priority === 'All priorities' || task.priority === filters.priority)
-      .filter((task) => filters.assigneeId === 'All members' || task.assigneeId === filters.assigneeId)
-      .filter((task) => {
-        if (filters.due === 'Any date') return true
-        const dueDate = parseDate(task.dueDate)
-        if (filters.due === 'Overdue') return isOverdue(task)
-        if (filters.due === 'Due in 7 days') {
-          return task.status !== 'Completed' && dueDate >= today && dueDate <= weekAhead
+      .finally(() => {
+        if (!controller.signal.aborted) setMembersLoaded(true)
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchDashboardSummary(progressPeriod, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setSummary(result)
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setSummaryErrorResult({ key: summaryRequestKey, message: getErrorMessage(error) })
         }
-        return dueDate >= monthStart && dueDate < monthEnd
       })
-      .sort((first, second) => {
-        const firstAssignee = getMember(first.assigneeId, teamMembers)?.name ?? ''
-        const secondAssignee = getMember(second.assigneeId, teamMembers)?.name ?? ''
-        const comparison =
-          sortBy === 'dueDate'
-            ? first.dueDate.localeCompare(second.dueDate)
-            : sortBy === 'priority'
-              ? PRIORITY_ORDER[first.priority] - PRIORITY_ORDER[second.priority]
-              : sortBy === 'status'
-                ? STATUS_ORDER[first.status] - STATUS_ORDER[second.status]
-                : sortBy === 'taskName'
-                  ? first.title.localeCompare(second.title)
-                  : firstAssignee.localeCompare(secondAssignee)
-        if (comparison === 0) return first.dueDate.localeCompare(second.dueDate)
-        return sortDirection === 'asc' ? comparison : -comparison
+      .finally(() => {
+        if (!controller.signal.aborted) setSummaryLoadedKey(summaryRequestKey)
       })
-  }, [activePage, filters, search, sortBy, sortDirection, tasks])
+    return () => controller.abort()
+  }, [progressPeriod, refreshKey, summaryRequestKey])
 
-  const pageCount = Math.ceil(tasksForPage.length / PAGE_SIZE)
-  const visibleTasks = tasksForPage.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
-  const overviewQuery = search.trim().toLowerCase()
-  const overviewPreviewTasks = tasks
-    .filter((task) => {
-      if (!overviewQuery) return true
-      const assignee = getMember(task.assigneeId, teamMembers)
-      return (
-        task.title.toLowerCase().includes(overviewQuery) ||
-        task.description.toLowerCase().includes(overviewQuery) ||
-        assignee?.name.toLowerCase().includes(overviewQuery)
-      )
-    })
-    .sort((first, second) => first.dueDate.localeCompare(second.dueDate))
-    .slice(0, 4)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchOverviewTasks(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setOverviewTasks(result)
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setOverviewTasks([])
+          setOverviewErrorResult({ key: overviewRequestKey, message: getErrorMessage(error) })
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setOverviewLoadedKey(overviewRequestKey)
+      })
+    return () => controller.abort()
+  }, [overviewRequestKey, refreshKey])
+
+  useEffect(() => {
+    if (activePage === 'overview' || (activePage === 'my-tasks' && !currentUserIdForTasks)) return
+
+    const controller = new AbortController()
+    fetchTaskPage({
+      page: currentPage,
+      pageSize: PAGE_SIZE,
+      search,
+      status: filters.status,
+      priority: filters.priority,
+      assigneeId: activePage === 'my-tasks'
+        ? currentUserIdForTasks ?? ''
+        : filters.assigneeId,
+      due: filters.due,
+      sortBy,
+      sortDirection,
+    }, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return
+        setTaskPage(result)
+        const lastPage = Math.max(1, result.pagination.totalPages)
+        if (currentPage > lastPage) setCurrentPage(lastPage)
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setTaskErrorResult({ key: taskRequestKey, message: getErrorMessage(error) })
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTaskLoadedKey(taskRequestKey)
+      })
+    return () => controller.abort()
+  }, [activePage, currentPage, currentUserIdForTasks, filters, refreshKey, search, sortBy, sortDirection, taskRequestKey])
+
   const activeFilters = Object.values(filters).some(
     (value) => !['All statuses', 'All priorities', 'All members', 'Any date'].includes(value),
   )
@@ -162,34 +210,36 @@ function App() {
     setFilterOpen(false)
   }
 
-  function createTask(task: Omit<Task, 'id'>) {
-    setTasks((currentTasks) => [{ ...task, id: crypto.randomUUID() }, ...currentTasks])
+  async function createTask(task: Omit<Task, 'id'>) {
+    await createTaskRequest(task)
     setCreateTaskOpen(false)
+    setRefreshKey((key) => key + 1)
     changePage('team')
   }
 
-  function updateTask(updatedFields: Omit<Task, 'id'>) {
+  async function updateTask(updatedFields: Omit<Task, 'id'>) {
     if (!editingTask) return
-    setTasks((currentTasks) =>
-      currentTasks.map((task) =>
-        task.id === editingTask.id ? { ...task, ...updatedFields } : task,
-      ),
-    )
+    await updateTaskRequest(editingTask.id, updatedFields)
     setEditingTask(null)
     setCurrentPage(1)
+    setRefreshKey((key) => key + 1)
   }
 
-  function deleteTask() {
+  async function deleteTask() {
     if (!deletingTask) return
-    setTasks((currentTasks) => currentTasks.filter((task) => task.id !== deletingTask.id))
+    await deleteTaskRequest(deletingTask.id)
     setDeletingTask(null)
     setCurrentPage(1)
+    setRefreshKey((key) => key + 1)
   }
 
-  function updateTaskStatus(taskId: string, status: TaskStatus) {
-    setTasks((currentTasks) =>
-      currentTasks.map((task) => task.id === taskId ? { ...task, status } : task),
-    )
+  async function updateTaskStatus(taskId: string, status: TaskStatus) {
+    try {
+      await updateTaskRequest(taskId, { status })
+      setRefreshKey((key) => key + 1)
+    } catch (error) {
+      setTaskErrorResult({ key: taskRequestKey, message: getErrorMessage(error) })
+    }
   }
 
   function openEditTask(task: Task) {
@@ -203,8 +253,10 @@ function App() {
     team: 'Team',
   }
 
+  const listTasks = taskPage?.data ?? []
+  const listPagination = taskPage?.pagination
   const taskListBaseProps = {
-    members: teamMembers,
+    members,
     search,
     onSearchChange: (value: string) => {
       setSearch(value)
@@ -225,20 +277,22 @@ function App() {
     onSortDirectionToggle: () =>
       setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'),
     page: currentPage,
-    pageCount,
-    total: tasksForPage.length,
+    pageCount: listPagination?.totalPages ?? 0,
+    total: listPagination?.total ?? 0,
     onPageChange: setCurrentPage,
+    loading: taskLoading,
+    error: taskError,
   }
 
   const myTasksListProps: Extract<TaskListSectionProps, { mode: 'assignee' }> = {
     ...taskListBaseProps,
     mode: 'assignee',
-    tasks: visibleTasks,
+    tasks: listTasks,
     showAssignee: false,
     emptyTitle: 'No tasks match your view',
     searchLabel: 'Search my tasks',
     searchPlaceholder: 'Search my tasks',
-    appliedSortDescription: `Showing tasks assigned to ${currentUser.name}`,
+    appliedSortDescription: currentUser ? `Showing tasks assigned to ${currentUser.name}` : '',
     includeAssignee: false,
     onStatusChange: updateTaskStatus,
   }
@@ -246,7 +300,7 @@ function App() {
   const teamTaskListProps: Extract<TaskListSectionProps, { mode: 'manage' }> = {
     ...taskListBaseProps,
     mode: 'manage',
-    tasks: visibleTasks,
+    tasks: listTasks,
     showAssignee: true,
     emptyTitle: 'No team tasks match your view',
     searchLabel: 'Search team tasks',
@@ -257,11 +311,19 @@ function App() {
     onDelete: setDeletingTask,
   }
 
+  const myWorkload = currentUser
+    ? summary?.teamWorkload.find((member) => member.id === currentUser.id)
+    : undefined
+  const progressPeriodLabel = progressPeriod === 'week' ? 'this week' : 'this month'
+  const myTasksSummaryError = currentUserError || (summary && currentUser && !myWorkload
+    ? 'Your account was not found in the team workspace.'
+    : summaryError)
+
   if (!PATH_PAGES[pathname]) return <Navigate to="/" replace />
 
   return (
     <div className="app-shell">
-      <Sidebar activePage={activePage} onNavigate={changePage} />
+      <Sidebar activePage={activePage} currentUser={currentUser} onNavigate={changePage} />
       <main className="main-content">
         <header className="topbar">
           <div className="breadcrumbs">
@@ -269,65 +331,61 @@ function App() {
             <strong>{pageLabels[activePage]}</strong>
           </div>
           <div className="topbar-actions">
-            <div className="user-chip">
-              <Avatar member={currentUser} size="small" />
-              <span>{currentUser.name}</span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </div>
+            {currentUser && (
+              <div className="user-chip">
+                <Avatar member={currentUser} size="small" />
+                <span>{currentUser.name}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </div>
+            )}
           </div>
         </header>
 
+        {membersError && <p className="api-error global-api-error" role="alert">Could not load team members: {membersError}</p>}
         {activePage === 'overview' && (
           <OverviewPage
-            completedCount={completedCount}
-            completionPercent={completionPercent}
-            inProgressCount={inProgressCount}
-            members={teamMembers}
             onCreateTask={() => setCreateTaskOpen(true)}
             onDeleteTask={setDeletingTask}
             onEditTask={openEditTask}
             onProgressPeriodChange={setProgressPeriod}
             onViewTeam={() => changePage('team')}
-            overdueCount={overdueCount}
-            previewTasks={overviewPreviewTasks}
-            progressCompletedCount={progressCompletedCount}
-            progressCompletionPercent={progressCompletionPercent}
-            progressInProgressCount={progressInProgressCount}
+            previewError={overviewError}
+            previewLoading={overviewLoading}
+            previewTasks={overviewTasks}
             progressPeriod={progressPeriod}
             progressPeriodLabel={progressPeriodLabel}
-            progressTaskCount={progressTasks.length}
-            progressToDoCount={progressToDoCount}
-            tasks={tasks}
-            userName={currentUser.name}
+            summary={summary}
+            summaryError={summaryError}
+            summaryLoading={summaryLoading}
+            userName={currentUser?.name ?? ''}
           />
         )}
         {activePage === 'my-tasks' && (
           <MyTasksPage
-            assignedCount={tasks.filter((task) => task.assigneeId === currentUser.id).length}
-            inProgressCount={tasks.filter(
-              (task) => task.assigneeId === currentUser.id && task.status === 'In progress',
-            ).length}
-            overdueCount={tasks.filter(
-              (task) => task.assigneeId === currentUser.id && isOverdue(task),
-            ).length}
+            assignedCount={myWorkload?.assignedTasks ?? null}
+            inProgressCount={myWorkload?.inProgressTasks ?? null}
+            overdueCount={myWorkload?.overdueTasks ?? null}
+            summaryError={myTasksSummaryError}
+            summaryLoading={summaryLoading}
             taskListProps={myTasksListProps}
           />
         )}
         {activePage === 'team' && (
           <TeamPage
-            completedCount={completedCount}
-            members={teamMembers}
+            members={members}
             onCreateTask={() => setCreateTaskOpen(true)}
-            overdueCount={overdueCount}
+            summary={summary}
+            summaryError={summaryError}
+            summaryLoading={summaryLoading}
             taskListProps={teamTaskListProps}
-            tasks={tasks}
           />
         )}
       </main>
       {(createTaskOpen || editingTask !== null) && (
         <TaskModal
           key={editingTask?.id ?? 'new-task'}
-          members={teamMembers}
+          members={members}
+          defaultAssigneeId={currentUser?.id ?? members[0]?.id ?? ''}
           onClose={() => {
             setCreateTaskOpen(false)
             setEditingTask(null)

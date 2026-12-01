@@ -1,37 +1,48 @@
 import { useState, type FormEvent } from 'react'
 import { CheckCircle2, Plus, Trash2, X } from 'lucide-react'
-import { currentUser } from '../data/mockData'
 import type { Priority, Task, TaskStatus, TeamMember } from '../types'
 
 export function TaskModal({
   task,
   members,
+  defaultAssigneeId,
   onClose,
   onSave,
 }: {
   task?: Task
   members: TeamMember[]
+  defaultAssigneeId: string
   onClose: () => void
-  onSave: (task: Omit<Task, 'id'>) => void
+  onSave: (task: Omit<Task, 'id'>) => Promise<void> | void
 }) {
   const [title, setTitle] = useState(task?.title ?? '')
   const [description, setDescription] = useState(task?.description ?? '')
-  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? currentUser.id)
+  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? defaultAssigneeId)
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'Medium')
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'To do')
   const [dueDate, setDueDate] = useState(task?.dueDate ?? '')
+  const [saveError, setSaveError] = useState('')
+  const [saving, setSaving] = useState(false)
   const isEditing = task !== undefined
 
-  function submitTask(event: FormEvent<HTMLFormElement>) {
+  async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onSave({
-      title: title.trim(),
-      description: description.trim(),
-      assigneeId,
-      priority,
-      status,
-      dueDate,
-    })
+    setSaving(true)
+    setSaveError('')
+    try {
+      await onSave({
+        title: title.trim(),
+        description: description.trim(),
+        assigneeId,
+        priority,
+        status,
+        dueDate,
+      })
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'The task could not be saved.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -49,6 +60,9 @@ export function TaskModal({
           </button>
         </div>
         <form onSubmit={submitTask}>
+          {members.length === 0 && (
+            <p className="api-error" role="alert">Team members could not be loaded. Refresh before saving.</p>
+          )}
           <label className="form-field">
             <span>Task name</span>
             <input
@@ -110,11 +124,12 @@ export function TaskModal({
           </label>
           <div className="modal-actions">
             <button className="secondary-button" onClick={onClose} type="button">Cancel</button>
-            <button className="primary-button" type="submit">
+            <button className="primary-button" disabled={saving || members.length === 0} type="submit">
               {isEditing ? <CheckCircle2 size={16} /> : <Plus size={16} />}
-              {isEditing ? 'Save changes' : 'Create task'}
+              {saving ? 'Saving…' : isEditing ? 'Save changes' : 'Create task'}
             </button>
           </div>
+          {saveError && <p className="api-error" role="alert">{saveError}</p>}
         </form>
       </section>
     </div>
@@ -128,8 +143,23 @@ export function DeleteTaskDialog({
 }: {
   task: Task
   onCancel: () => void
-  onConfirm: () => void
+  onConfirm: () => Promise<void> | void
 }) {
+  const [deleteError, setDeleteError] = useState('')
+  const [deleting, setDeleting] = useState(false)
+
+  async function confirmDelete() {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await onConfirm()
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'The task could not be deleted.')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <div className="modal-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onCancel()
@@ -137,11 +167,12 @@ export function DeleteTaskDialog({
       <section aria-labelledby="delete-task-title" aria-modal="true" className="confirm-dialog" role="dialog">
         <span className="confirm-icon"><Trash2 size={20} /></span>
         <h2 id="delete-task-title">Delete this task?</h2>
-        <p><strong>{task.title}</strong> will be removed from the current demo list.</p>
+        <p><strong>{task.title}</strong> will be permanently removed from the workspace.</p>
+        {deleteError && <p className="api-error" role="alert">{deleteError}</p>}
         <div className="modal-actions">
           <button className="secondary-button" onClick={onCancel} type="button">Cancel</button>
-          <button className="danger-button" onClick={onConfirm} type="button">
-            <Trash2 size={15} /> Delete task
+          <button className="danger-button" disabled={deleting} onClick={confirmDelete} type="button">
+            <Trash2 size={15} /> {deleting ? 'Deleting…' : 'Delete task'}
           </button>
         </div>
       </section>

@@ -222,6 +222,8 @@ type SharedTaskListProps = {
   pageCount: number
   total: number
   onPageChange: (page: number) => void
+  loading: boolean
+  error?: string
 }
 
 export type TaskListSectionProps = SharedTaskListProps & (
@@ -284,7 +286,10 @@ export function TaskListSection(props: TaskListSectionProps) {
         <span>{props.appliedSortDescription}</span>
         <span>{SORT_LABELS[props.sortBy]}: {getSortDirectionLabel(props.sortBy, props.sortDirection)}</span>
       </div>
-      {props.mode === 'manage' ? (
+      {props.error && <p className="api-error" role="alert">{props.error}</p>}
+      {props.loading && props.tasks.length === 0 ? (
+        <p aria-live="polite" className="loading-message">Loading tasks…</p>
+      ) : props.error && props.tasks.length === 0 ? null : props.mode === 'manage' ? (
         <TaskTable
           emptyTitle={props.emptyTitle}
           members={props.members}
@@ -304,13 +309,15 @@ export function TaskListSection(props: TaskListSectionProps) {
           tasks={props.tasks}
         />
       )}
-      <Pagination
-        onPageChange={props.onPageChange}
-        page={props.page}
-        pageCount={props.pageCount}
-        pageSize={PAGE_SIZE}
-        total={props.total}
-      />
+      {!props.error && (
+        <Pagination
+          onPageChange={props.onPageChange}
+          page={props.page}
+          pageCount={props.pageCount}
+          pageSize={PAGE_SIZE}
+          total={props.total}
+        />
+      )}
     </section>
   )
 }

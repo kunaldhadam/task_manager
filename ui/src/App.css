@@ -308,7 +308,12 @@ button {
   background: #f5f7ed;
 }
 
-.metrics-grid,
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
 .team-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -967,6 +972,29 @@ button {
   font-size: 14px;
 }
 
+.api-error {
+  margin: 12px 0;
+  padding: 11px 13px;
+  border: 1px solid #e8b9b3;
+  border-radius: 8px;
+  color: #7d211a;
+  background: #fff3f1;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.global-api-error {
+  margin: 12px 38px 0;
+}
+
+.loading-message {
+  margin: 0;
+  padding: 24px;
+  color: #566249;
+  font-size: 14px;
+  text-align: center;
+}
+
 .empty-icon {
   display: grid;
   width: 42px;
@@ -1314,6 +1342,10 @@ button {
 
   .member-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
