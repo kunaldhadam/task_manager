@@ -837,6 +837,18 @@ button {
   font-size: 13px;
 }
 
+.filter-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-done-button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 .filter-field,
 .form-field {
   display: grid;

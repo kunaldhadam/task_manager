@@ -25,18 +25,29 @@ function FilterPanel({
   members,
   includeAssignee,
   onClear,
+  onClose,
 }: {
   filters: Filters
   onChange: (filters: Filters) => void
   members: TeamMember[]
   includeAssignee: boolean
   onClear: () => void
+  onClose: () => void
 }) {
   return (
     <div className="filter-panel">
       <div className="filter-panel-heading">
         <strong>Filter tasks</strong>
-        <button className="text-button" onClick={onClear} type="button">Clear all</button>
+        <div className="filter-panel-actions">
+          <button className="text-button" onClick={onClear} type="button">Clear all</button>
+          <button
+            className="secondary-button filter-done-button"
+            onClick={onClose}
+            type="button"
+          >
+            Done
+          </button>
+        </div>
       </div>
       <label className="filter-field">
         <span>Status</span>
@@ -270,6 +281,7 @@ export function TaskListSection(props: TaskListSectionProps) {
                 members={props.members}
                 onChange={props.onFiltersChange}
                 onClear={props.onClearFilters}
+                onClose={props.onFilterToggle}
               />
             )}
           </div>
